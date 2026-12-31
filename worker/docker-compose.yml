@@ -1,0 +1,28 @@
+services:
+  smart-vps-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      CONTROL_PLANE_URL: "${CONTROL_PLANE_URL}"
+      WORKER_ID: "${WORKER_ID}"
+      WORKER_TOKEN: "${WORKER_TOKEN}"
+      BOT_RUNNER_IMAGE: "${BOT_RUNNER_IMAGE:-smart-vps-bot-runner:latest}"
+      DOCKER_BOT_NETWORK: "${DOCKER_BOT_NETWORK:-bridge}"
+      SECCOMP_PROFILE_PATH: "/worker/seccomp-profile.json"
+      WORKER_WORKSPACE_ROOT: "/var/lib/smart-vps/workspaces"
+      DOCKER_HOST_WORKSPACE_ROOT: "${DOCKER_HOST_WORKSPACE_ROOT:-/var/lib/smart-vps/workspaces}"
+      WORKER_POLL_INTERVAL_SEC: "2"
+      WORKER_HEARTBEAT_INTERVAL_SEC: "5"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./seccomp-profile.json:/worker/seccomp-profile.json:ro
+      - ${DOCKER_HOST_WORKSPACE_ROOT:-/var/lib/smart-vps/workspaces}:/var/lib/smart-vps/workspaces
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

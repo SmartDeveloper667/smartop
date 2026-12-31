@@ -1,0 +1,6 @@
+{
+  "name": "SMART VPS HOSTING",
+  "description": "Production-oriented Python Telegram bot hosting platform with real worker orchestration, Docker isolation architecture, encrypted secrets, Firestore persistence, and INR billing plans.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

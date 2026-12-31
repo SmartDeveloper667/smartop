@@ -1,0 +1,367 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Strict single Platform Owner identity — fails closed until an authorized adult administrator
+    // provisions /platform/owner with { ownerUid: "<verified-firebase-uid>" } in Firebase Console.
+    function isAdmin() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/platform/owner) &&
+        get(/databases/$(database)/documents/platform/owner).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidProjectParent(projectId) {
+      return exists(/databases/$(database)/documents/projects/$(projectId)) &&
+        get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isWithinUserQuota(data) {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        data.cpuLimitCores <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.quotaCpuCores &&
+        data.memoryLimitMb <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.quotaMemoryMb &&
+        data.storageLimitMb <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.quotaStorageMb &&
+        data.planId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.planId;
+    }
+
+    // Entity validation blueprints
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.planId in ['free', 'starter', 'pro', 'enterprise'] &&
+        data.quotaProjects is int && data.quotaProjects >= 1 && data.quotaProjects <= 500 &&
+        data.quotaCpuCores is number && data.quotaCpuCores >= 0.1 && data.quotaCpuCores <= 64 &&
+        data.quotaMemoryMb is int && data.quotaMemoryMb >= 128 && data.quotaMemoryMb <= 131072 &&
+        data.quotaStorageMb is int && data.quotaStorageMb >= 100 && data.quotaStorageMb <= 1048576 &&
+        data.status in ['active', 'suspended'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateAccount(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBotProject(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 64 &&
+        data.description is string && data.description.size() <= 280 &&
+        data.sourceType in ['upload', 'github'] &&
+        data.repoUrl is string && data.repoUrl.size() <= 256 &&
+        data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 64 &&
+        data.startupCommand is string && data.startupCommand.size() >= 1 && data.startupCommand.size() <= 160 &&
+        data.hasRequirements is bool &&
+        data.status in ['draft', 'queued', 'building', 'starting', 'running', 'stopped', 'crashed', 'failed', 'awaiting_worker'] &&
+        data.planId in ['free', 'starter', 'pro', 'enterprise'] &&
+        data.cpuLimitCores is number && data.cpuLimitCores >= 0.1 && data.cpuLimitCores <= 16 &&
+        data.memoryLimitMb is int && data.memoryLimitMb >= 64 && data.memoryLimitMb <= 32768 &&
+        data.storageLimitMb is int && data.storageLimitMb >= 50 && data.storageLimitMb <= 102400 &&
+        data.autoRestart is bool &&
+        data.healthCheckIntervalSec is int && data.healthCheckIntervalSec >= 10 && data.healthCheckIntervalSec <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeploymentRecord(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.projectId is string && data.projectId.size() >= 1 && data.projectId.size() <= 128 && data.projectId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.action in ['deploy', 'redeploy', 'start', 'stop', 'restart'] &&
+        data.status in ['queued', 'building', 'starting', 'running', 'stopped', 'failed', 'awaiting_worker'] &&
+        data.startupCommand is string && data.startupCommand.size() >= 1 && data.startupCommand.size() <= 160 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidEnvKeyMeta(data) {
+      return data.keyName is string && data.keyName.size() >= 1 && data.keyName.size() <= 64 && data.keyName.matches('^[A-Z_][A-Z0-9_]*$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.fingerprint is string && data.fingerprint.size() >= 4 && data.fingerprint.size() <= 32 &&
+        data.isSecret is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBillingPlan(data) {
+      return data.id in ['free', 'starter', 'pro', 'enterprise'] &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 40 &&
+        data.audience is string && data.audience.size() >= 2 && data.audience.size() <= 120 &&
+        data.priceInr is int && data.priceInr >= 0 && data.priceInr <= 1000000 &&
+        data.billingCycle == 'monthly' &&
+        data.maxProjects is int && data.maxProjects >= 1 && data.maxProjects <= 500 &&
+        data.cpuLimitCores is number && data.cpuLimitCores >= 0.1 && data.cpuLimitCores <= 64 &&
+        data.memoryLimitMb is int && data.memoryLimitMb >= 64 && data.memoryLimitMb <= 131072 &&
+        data.storageLimitMb is int && data.storageLimitMb >= 50 && data.storageLimitMb <= 1048576 &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBillingOrder(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.planId in ['starter', 'pro', 'enterprise'] &&
+        data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 1000000 &&
+        data.currency == 'INR' &&
+        data.paymentGateway == 'razorpay' &&
+        data.status in ['pending_admin_activation', 'cancelled', 'activated'] &&
+        data.notes is string && data.notes.size() <= 280 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 && data.actorUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.resourceType in ['project', 'deployment', 'secret', 'worker', 'billing', 'user', 'config'] &&
+        data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 280 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkerNode(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 64 &&
+        data.executionMode in ['docker', 'local-subprocess'] &&
+        data.dockerAvailable is bool &&
+        data.status in ['online', 'offline', 'draining'] &&
+        data.region is string && data.region.size() >= 2 && data.region.size() <= 48 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.livePaymentsEnabled is bool &&
+        data.adminApprovalRequired is bool &&
+        data.currency == 'INR' &&
+        data.updatedAt is timestamp;
+    }
+
+    // Single Platform Owner binding (strictly read-only to the owner UID; provisioned only by administrator in Firebase Console)
+    match /platform/{docId} {
+      allow get: if isValidId(docId) && docId == 'owner' && isVerified() && existing().ownerUid == request.auth.uid;
+      allow list, write: if false;
+    }
+
+    // Legacy multi-admin path permanently disabled
+    match /admins/{adminId} {
+      allow read, write: if false;
+    }
+
+    // Customer profiles (PII isolated in /private)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().keys().hasAll(['uid', 'displayName', 'planId', 'quotaProjects', 'quotaCpuCores', 'quotaMemoryMb', 'quotaStorageMb', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'planId', 'quotaProjects', 'quotaCpuCores', 'quotaMemoryMb', 'quotaStorageMb', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().uid == request.auth.uid &&
+        incoming().planId == 'free' &&
+        incoming().quotaProjects == 1 &&
+        incoming().quotaCpuCores == 0.25 &&
+        incoming().quotaMemoryMb == 256 &&
+        incoming().quotaStorageMb == 512 &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerified() && isValidUserProfile(incoming()) && (
+        (isAdmin() && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'planId', 'quotaProjects', 'quotaCpuCores', 'quotaMemoryMb', 'quotaStorageMb', 'status', 'updatedAt'])) ||
+        (isOwner(userId) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+      );
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(docId) && docId == 'account' && isVerified() && isOwner(userId) &&
+          isValidUserPrivateAccount(incoming()) &&
+          incoming().keys().hasAll(['uid', 'email', 'createdAt']) &&
+          incoming().keys().hasOnly(['uid', 'email', 'createdAt']) &&
+          incoming().uid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Bot projects
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(projectId) && isVerified() &&
+        isValidBotProject(incoming()) &&
+        incoming().keys().hasAll(['id', 'ownerId', 'name', 'description', 'sourceType', 'repoUrl', 'branch', 'startupCommand', 'hasRequirements', 'status', 'planId', 'cpuLimitCores', 'memoryLimitMb', 'storageLimitMb', 'autoRestart', 'healthCheckIntervalSec', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'name', 'description', 'sourceType', 'repoUrl', 'branch', 'startupCommand', 'hasRequirements', 'status', 'planId', 'cpuLimitCores', 'memoryLimitMb', 'storageLimitMb', 'autoRestart', 'healthCheckIntervalSec', 'createdAt', 'updatedAt']) &&
+        incoming().id == projectId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'draft' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || isWithinUserQuota(incoming()));
+      allow update: if isValidId(projectId) && isVerified() && isValidBotProject(incoming()) && (
+        (isAdmin() && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'sourceType', 'repoUrl', 'branch', 'startupCommand', 'hasRequirements', 'status', 'planId', 'cpuLimitCores', 'memoryLimitMb', 'storageLimitMb', 'autoRestart', 'healthCheckIntervalSec', 'updatedAt'])) ||
+        (existing().ownerId == request.auth.uid && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'sourceType', 'repoUrl', 'branch', 'startupCommand', 'hasRequirements', 'status', 'autoRestart', 'healthCheckIntervalSec', 'updatedAt']))
+      );
+      allow delete: if isValidId(projectId) && isVerified() && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      // Deployments subcollection (Master Gate)
+      match /deployments/{deploymentId} {
+        allow get: if isValidId(projectId) && isValidId(deploymentId) && (isAdmin() || (isSignedIn() && isValidProjectParent(projectId)));
+        allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+        allow create: if isValidId(projectId) && isValidId(deploymentId) && isVerified() &&
+          isValidDeploymentRecord(incoming()) &&
+          incoming().keys().hasAll(['id', 'projectId', 'ownerId', 'action', 'status', 'startupCommand', 'summary', 'createdAt']) &&
+          incoming().keys().hasOnly(['id', 'projectId', 'ownerId', 'action', 'status', 'startupCommand', 'summary', 'createdAt']) &&
+          incoming().id == deploymentId &&
+          incoming().projectId == projectId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isValidProjectParent(projectId);
+        allow update: if isValidId(projectId) && isValidId(deploymentId) && isVerified() && isValidDeploymentRecord(incoming()) && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summary'])) ||
+          (existing().ownerId == request.auth.uid && isValidProjectParent(projectId) &&
+            incoming().projectId == existing().projectId && incoming().ownerId == existing().ownerId &&
+            incoming().createdAt == existing().createdAt &&
+            existing().status in ['queued', 'building', 'starting', 'awaiting_worker'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summary']))
+        );
+        allow delete: if isAdmin();
+      }
+
+      // Env key metadata ONLY (never plaintext secret values)
+      match /envMeta/{envId} {
+        allow get: if isValidId(projectId) && isValidId(envId) && (isAdmin() || (isSignedIn() && isValidProjectParent(projectId)));
+        allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+        allow create: if isValidId(projectId) && isValidId(envId) && isVerified() &&
+          isValidEnvKeyMeta(incoming()) &&
+          incoming().keys().hasAll(['keyName', 'ownerId', 'fingerprint', 'isSecret', 'updatedAt']) &&
+          incoming().keys().hasOnly(['keyName', 'ownerId', 'fingerprint', 'isSecret', 'updatedAt']) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          isValidProjectParent(projectId);
+        allow update: if isValidId(projectId) && isValidId(envId) && isVerified() &&
+          isValidEnvKeyMeta(incoming()) &&
+          (isAdmin() || (existing().ownerId == request.auth.uid && isValidProjectParent(projectId))) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().keyName == existing().keyName &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fingerprint', 'isSecret', 'updatedAt']);
+        allow delete: if isValidId(projectId) && isValidId(envId) && isVerified() &&
+          (isAdmin() || (existing().ownerId == request.auth.uid && isValidProjectParent(projectId)));
+      }
+    }
+
+    // INR Billing Plans (publicly readable, admin managed)
+    match /plans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if true;
+      allow create: if isValidId(planId) && isAdmin() && isValidBillingPlan(incoming()) &&
+        incoming().keys().hasAll(['id', 'name', 'audience', 'priceInr', 'billingCycle', 'maxProjects', 'cpuLimitCores', 'memoryLimitMb', 'storageLimitMb', 'active', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'name', 'audience', 'priceInr', 'billingCycle', 'maxProjects', 'cpuLimitCores', 'memoryLimitMb', 'storageLimitMb', 'active', 'updatedAt']) &&
+        incoming().id == planId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(planId) && isAdmin() && isValidBillingPlan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'audience', 'priceInr', 'maxProjects', 'cpuLimitCores', 'memoryLimitMb', 'storageLimitMb', 'active', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Billing orders (strictly no fake completed payments)
+    match /billingOrders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(orderId) && isVerified() &&
+        isValidBillingOrder(incoming()) &&
+        incoming().keys().hasAll(['id', 'ownerId', 'planId', 'amountInr', 'currency', 'paymentGateway', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'ownerId', 'planId', 'amountInr', 'currency', 'paymentGateway', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+        incoming().id == orderId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'pending_admin_activation' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) && isVerified() && isValidBillingOrder(incoming()) && (
+        (isAdmin() && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])) ||
+        (existing().ownerId == request.auth.uid && existing().status == 'pending_admin_activation' && incoming().status == 'cancelled' &&
+          incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+      );
+      allow delete: if false;
+    }
+
+    // Append-only audit logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && existing().actorUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.actorUid == request.auth.uid);
+      allow create: if isValidId(logId) && isVerified() &&
+        isValidAuditLog(incoming()) &&
+        incoming().keys().hasAll(['id', 'actorUid', 'action', 'resourceType', 'resourceId', 'summary', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'actorUid', 'action', 'resourceType', 'resourceId', 'summary', 'createdAt']) &&
+        incoming().id == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Admin-only worker node registry
+    match /workers/{workerId} {
+      allow get: if isValidId(workerId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(workerId) && isAdmin() && isValidWorkerNode(incoming()) &&
+        incoming().keys().hasAll(['id', 'name', 'executionMode', 'dockerAvailable', 'status', 'region', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'name', 'executionMode', 'dockerAvailable', 'status', 'region', 'updatedAt']) &&
+        incoming().id == workerId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(workerId) && isAdmin() && isValidWorkerNode(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'executionMode', 'dockerAvailable', 'status', 'region', 'updatedAt']);
+      allow delete: if isValidId(workerId) && isAdmin();
+    }
+
+    // Platform config (non-secret flags)
+    match /platformConfig/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(configId) && isAdmin() && isValidPlatformConfig(incoming()) &&
+        incoming().keys().hasAll(['livePaymentsEnabled', 'adminApprovalRequired', 'currency', 'updatedAt']) &&
+        incoming().keys().hasOnly(['livePaymentsEnabled', 'adminApprovalRequired', 'currency', 'updatedAt']) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe customer profile and resource quota summary without email PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "planId": { "type": "string", "enum": ["free", "starter", "pro", "enterprise"] },
+        "quotaProjects": { "type": "integer" },
+        "quotaCpuCores": { "type": "number" },
+        "quotaMemoryMb": { "type": "integer" },
+        "quotaStorageMb": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "planId", "quotaProjects", "quotaCpuCores", "quotaMemoryMb", "quotaStorageMb", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Isolated PII document storing the user email address.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "BotProject": {
+      "title": "BotProject",
+      "description": "A customer-owned Python Telegram bot project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 280 },
+        "sourceType": { "type": "string", "enum": ["upload", "github"] },
+        "repoUrl": { "type": "string", "minLength": 0, "maxLength": 256 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "startupCommand": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "hasRequirements": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "queued", "building", "starting", "running", "stopped", "crashed", "failed", "awaiting_worker"] },
+        "planId": { "type": "string", "enum": ["free", "starter", "pro", "enterprise"] },
+        "cpuLimitCores": { "type": "number" },
+        "memoryLimitMb": { "type": "integer" },
+        "storageLimitMb": { "type": "integer" },
+        "autoRestart": { "type": "boolean" },
+        "healthCheckIntervalSec": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "description", "sourceType", "repoUrl", "branch", "startupCommand", "hasRequirements", "status", "planId", "cpuLimitCores", "memoryLimitMb", "storageLimitMb", "autoRestart", "healthCheckIntervalSec", "createdAt", "updatedAt"]
+    },
+    "DeploymentRecord": {
+      "title": "DeploymentRecord",
+      "description": "Historical deployment record scoped under a parent bot project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "enum": ["deploy", "redeploy", "start", "stop", "restart"] },
+        "status": { "type": "string", "enum": ["queued", "building", "starting", "running", "stopped", "failed", "awaiting_worker"] },
+        "startupCommand": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "ownerId", "action", "status", "startupCommand", "summary", "createdAt"]
+    },
+    "EnvKeyMeta": {
+      "title": "EnvKeyMeta",
+      "description": "Non-secret environment variable metadata. Secret values are encrypted exclusively on the backend API.",
+      "type": "object",
+      "properties": {
+        "keyName": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Z_][A-Z0-9_]*$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fingerprint": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "isSecret": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["keyName", "ownerId", "fingerprint", "isSecret", "updatedAt"]
+    },
+    "BillingPlan": {
+      "title": "BillingPlan",
+      "description": "INR pricing tier and hard resource quotas managed by administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["free", "starter", "pro", "enterprise"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "audience": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "priceInr": { "type": "integer" },
+        "billingCycle": { "type": "string", "enum": ["monthly"] },
+        "maxProjects": { "type": "integer" },
+        "cpuLimitCores": { "type": "number" },
+        "memoryLimitMb": { "type": "integer" },
+        "storageLimitMb": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "audience", "priceInr", "billingCycle", "maxProjects", "cpuLimitCores", "memoryLimitMb", "storageLimitMb", "active", "updatedAt"]
+    },
+    "BillingOrder": {
+      "title": "BillingOrder",
+      "description": "Customer INR plan upgrade intent pending authorized administrator activation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "enum": ["starter", "pro", "enterprise"] },
+        "amountInr": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "paymentGateway": { "type": "string", "enum": ["razorpay"] },
+        "status": { "type": "string", "enum": ["pending_admin_activation", "cancelled", "activated"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 280 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "planId", "amountInr", "currency", "paymentGateway", "status", "notes", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only activity and security event log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "resourceType": { "type": "string", "enum": ["project", "deployment", "secret", "worker", "billing", "user", "config"] },
+        "resourceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "action", "resourceType", "resourceId", "summary", "createdAt"]
+    },
+    "WorkerNode": {
+      "title": "WorkerNode",
+      "description": "Admin-managed worker node record without credentials or tokens.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "executionMode": { "type": "string", "enum": ["docker", "local-subprocess"] },
+        "dockerAvailable": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["online", "offline", "draining"] },
+        "region": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "executionMode", "dockerAvailable", "status", "region", "updatedAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Non-secret administrator platform configuration flags.",
+      "type": "object",
+      "properties": {
+        "livePaymentsEnabled": { "type": "boolean" },
+        "adminApprovalRequired": { "type": "boolean" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["livePaymentsEnabled", "adminApprovalRequired", "currency", "updatedAt"]
+    },
+    "PlatformOwnerBinding": {
+      "title": "PlatformOwnerBinding",
+      "description": "Administrator-provisioned single Platform Owner UID binding at /platform/owner. Read-only to the bound verified UID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["ownerUid"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Customer profile and resource quotas (no email PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Private PII subcollection strictly restricted to owner or admin."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/BotProject" },
+      "description": "Customer Python Telegram bot project documents."
+    },
+    "/projects/{projectId}/deployments/{deploymentId}": {
+      "schema": { "$ref": "#/entities/DeploymentRecord" },
+      "description": "Per-project deployment history synced with parent project owner."
+    },
+    "/projects/{projectId}/envMeta/{envId}": {
+      "schema": { "$ref": "#/entities/EnvKeyMeta" },
+      "description": "Environment variable key names and fingerprints only (never plaintext secret values)."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/BillingPlan" },
+      "description": "INR pricing tiers and hard resource limits."
+    },
+    "/billingOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/BillingOrder" },
+      "description": "Pending INR plan upgrade requests requiring admin activation."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only security and operational audit records."
+    },
+    "/workers/{workerId}": {
+      "schema": { "$ref": "#/entities/WorkerNode" },
+      "description": "Admin-only worker node registry metadata (tokens never stored here)."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Non-secret platform flags controlled by the Platform Owner."
+    },
+    "/platform/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformOwnerBinding" },
+      "description": "Single Platform Owner binding document (/platform/owner), provisioned exclusively by an authorized adult administrator in Firebase Console."
+    }
+  }
+}
